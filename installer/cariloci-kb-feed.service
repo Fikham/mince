@@ -1,0 +1,10 @@
+[Unit]
+Description=CariLoci KB feed poll (RSS check)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=memory
+WorkingDirectory=/home/memory/cariloci
+ExecStart=/usr/bin/python3 /home/memory/cariloci/kb_feed_poll.py

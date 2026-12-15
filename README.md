@@ -44,11 +44,13 @@ mince/
 │  ├─ 02-api-spec.md        (kontrak JSON /chat, /history, /delete, /quota, /report)
 │  ├─ 03-data-flow.md       (alas MariaDB→Directus, profil otomatis, kuota)
 │  ├─ 04-deploy-vps.md      (step-by-step VPS baru dari nol)
-│  └─ 05-rebrand-checklist.md (Min C → Mince, dua lapis + grep 0)
+│  ├─ 05-rebrand-checklist.md (Min C → Mince, dua lapis + grep 0)
+│  └─ 06-kb-rss-feed.md     (KB lowongan: RSS feed + cron timer 5 mnt)
 ├─ widget/             (mince-widget.js — hasil rebrand, 1 file self-contained)
 ├─ backend/            (backend.py + soul.md + requirements.txt)
 ├─ installer/
 │  ├─ install-mince.sh
+│  ├─ cariloci-kb-feed.service / .timer  (cron feed KB 5 mnt)
 │  ├─ docker-compose.yml   (mariadb + adminer + directus + apache)
 │  ├─ init.sql             (schema mince_db lengkap + seed)
 │  └─ mince.env.example    (template .env — TANPA secret asli)

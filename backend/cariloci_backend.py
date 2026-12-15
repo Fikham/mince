@@ -32,21 +32,89 @@ def load_kb():
         return json.loads(KB_PATH.read_text())
     return []
 
+FEED_URL = "https://carilokercirebon.com/feed/"
+
+def _feed_items(ctx):
+    """Ambil lowongan dari RSS WordPress carilokercirebon (10 item/halaman, maks 8 hal)."""
+    import xml.etree.ElementTree as ET
+    items, seen = [], set()
+    for pg in range(1, 9):
+        url = FEED_URL + (f"?paged={pg}" if pg > 1 else "")
+        try:
+            xml = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25, context=ctx).read()
+            root = ET.fromstring(xml)
+        except Exception as e:
+            print("[feed err] hal", pg, e)
+            break
+        its = root.findall(".//item")
+        if not its:
+            break
+        baru = 0
+        for it in its:
+            link = (it.findtext("link") or "").strip()
+            if not link or link in seen:
+                continue
+            seen.add(link); baru += 1
+            cats = [(c.text or "").strip() for c in it.findall("category") if (c.text or "").strip()]
+            items.append({"url": link,
+                          "title": (it.findtext("title") or "").strip(),
+                          "cats": cats,
+                          "pubDate": (it.findtext("pubDate") or "").strip()})
+        if baru == 0:
+            break
+    return items
+
+def _from_feed(item):
+    """Fallback kalau halaman detail gagal diambil: pakai judul + kategori RSS."""
+    cats = item.get("cats") or []
+    kota = ["Cirebon", "Majalengka", "Kuningan", "Indramayu"]
+    lok = next((c for c in cats if c.lower() in [k.lower() for k in kota]), "")
+    pend = ""
+    for c in cats:
+        cl = c.upper().replace(" ", "")
+        if any(x in cl for x in ("SD", "SMP", "SMA", "SMK", "D3", "D1", "S1", "S2")):
+            if not c.startswith("#"):
+                pend = c
+                break
+    jenis = ""
+    for c in cats:
+        cl = c.lower()
+        if any(k in cl for k in ("full time", "part time", "kontrak", "magang", "freelance", "harian")):
+            jenis = c
+            break
+    peng = "Fresh Graduate" if any(c.lower().replace(" ", "").startswith("freshgraduate") for c in cats) else ""
+    return {"title": item.get("title") or item["url"].strip("/").split("/")[-1], "url": item["url"],
+            "pendidikan": pend, "lokasi": lok, "jenis": jenis, "pengalaman": peng}
+
 def fetch_lowongan():
     import re, html, ssl
     ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-    req = urllib.request.Request(KB_URL, headers={"User-Agent": "Mozilla/5.0"})
-    listing = urllib.request.urlopen(req, timeout=25, context=ctx).read().decode("utf-8", "ignore")
-    links = re.findall(r'href="(https://carilokercirebon\.com/[a-z0-9\-]+/)"', listing)
     skip = ("/category/", "/lokasi/", "/tag/", "/apply/", "/author/", "/page/", "/wp-json", "/feed", "/tentang", "/privacy", "/disclaimer")
-    # ikut pagination sampai /page/5 agar SEMUA lowongan masuk (bukan cuma 20 pertama)
-    for p in range(2, 6):
-        try:
-            pg = urllib.request.urlopen(urllib.request.Request(KB_URL + f"page/{p}/", headers={"User-Agent": "Mozilla/5.0"}), timeout=25, context=ctx).read().decode("utf-8", "ignore")
-            links += re.findall(r'href="(https://carilokercirebon\.com/[a-z0-9\-]+/)"', pg)
-        except Exception:
-            break
-    links = list(dict.fromkeys(l for l in links if not any(s in l for s in skip)))[:80]
+    # Sumber utama: RSS feed (lebih tahan perubahan tema + dapat 10 lowongan terbaru per halaman)
+    feed = []
+    try:
+        feed = _feed_items(ctx)
+    except Exception as e:
+        print("[feed gagal]", e)
+    if feed:
+        items = [i for i in feed if not any(s in i["url"] for s in skip)][:80]
+        links = list(dict.fromkeys(i["url"] for i in items))
+        meta = {i["url"]: i for i in items}
+        print(f"[KB] sumber: RSS feed ({len(feed)} item, {len(links)} link unik)")
+    else:
+        # Fallback: scrape halaman listing seperti sebelumnya
+        req = urllib.request.Request(KB_URL, headers={"User-Agent": "Mozilla/5.0"})
+        listing = urllib.request.urlopen(req, timeout=25, context=ctx).read().decode("utf-8", "ignore")
+        links = re.findall(r'href="(https://carilokercirebon\.com/[a-z0-9\-]+/)"', listing)
+        for p in range(2, 6):
+            try:
+                pg = urllib.request.urlopen(urllib.request.Request(KB_URL + f"page/{p}/", headers={"User-Agent": "Mozilla/5.0"}), timeout=25, context=ctx).read().decode("utf-8", "ignore")
+                links += re.findall(r'href="(https://carilokercirebon\.com/[a-z0-9\-]+/)"', pg)
+            except Exception:
+                break
+        links = list(dict.fromkeys(l for l in links if not any(s in l for s in skip)))[:80]
+        meta = {}
+        print(f"[KB] sumber: scrape listing ({len(links)} link)")
     jobs = []
     for url in links:
         try:
@@ -55,10 +123,17 @@ def fetch_lowongan():
             title = html.unescape(re.sub(r'<[^>]+>', '', t.group(1)).strip()) if t else url.strip('/').split('/')[-1]
             text = html.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', page)))
             def grab(label):
-                m = re.search(label + r'\s*:\s*([^|]{1,120}?)(?=\s{2,}|Diposting|Kategori|Lokasi|Jenis|Pendidikan|Pengalaman|Jumlah|$)', text)
-                return m.group(1).strip() if m else ""
-            jobs.append({"title": title, "url": url, "pendidikan": grab(r'Pendidikan'),
-                         "lokasi": grab(r'Lokasi'), "jenis": grab(r'Jenis Pekerjaan'), "pengalaman": grab(r'Pengalaman')})
+                m = re.search(label + r'\s*:\s*([^|]{1,80}?)(?=\s{2,}|Diposting|Kategori|Lokasi|Jenis|Pendidikan|Pengalaman|Jumlah|Tanggal|Gaji|Benefit|Kualifikasi|PT |CV |UD |$)', text)
+                return m.group(1).strip(" &/,;:-") if m else ""
+            if not meta.get(url):
+                fb = _from_feed({"url": url, "title": title, "cats": []})
+            else:
+                fb = _from_feed(meta[url])
+            jobs.append({"title": title, "url": url,
+                         "pendidikan": grab(r'Pendidikan') or fb.get("pendidikan", ""),
+                         "lokasi": grab(r'Lokasi') or fb.get("lokasi", ""),
+                         "jenis": grab(r'Jenis Pekerjaan') or fb.get("jenis", ""),
+                         "pengalaman": grab(r'Pengalaman') or fb.get("pengalaman", "")})
             # FILTER expired: parse Tanggal Penutupan, skip jika sudah lewat
             mclose = re.search(r'Tanggal Penutupan\s*:?\s*(\d{1,2})\s+(\w+)\s+(\d{4})', text)
             if mclose:
@@ -73,17 +148,12 @@ def fetch_lowongan():
                     pass
         except Exception as e:
             print("[scrape err]", url[:60], e)
+            if meta.get(url):
+                jobs.append(_from_feed(meta[url]))
     return jobs
 
-def kb_refresher():
-    while True:
-        try:
-            jobs = fetch_lowongan()
-            KB_PATH.write_text(json.dumps(jobs, ensure_ascii=False, indent=1))  # selalu tulis: expired otomatis ter-purge
-            print(f"[KB] refreshed: {len(jobs)} lowongan @ {time.strftime('%H:%M')}")
-        except Exception as e:
-            print("[KB] refresh gagal:", e)
-        time.sleep(900)
+# KB refresh sepenuhnya ditangani systemd timer cariloci-kb-feed.timer (5 menit) -> kb_feed_poll.py
+# (thread in-process kb_refresher dihapus 2026-12-15; cron lama kb_refresh_cron.py juga dihapus)
 
 # ---------- MariaDB integration (ganti Hindsight) ----------
 # ---------- KUOTA PENCARIAN LOKER (SOP: max 3x tanya loker/hari/user) ----------
@@ -610,7 +680,6 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 
 if __name__ == "__main__":
-    threading.Thread(target=kb_refresher, daemon=True).start()
-    print("CariLoci backend v0.2 (Doob) MariaDB @ :8090 — KB refresh tiap 15 menit")
+    print("CariLoci backend v0.2 (Doob) MariaDB @ :8090 — KB refresh via cariloci-kb-feed.timer (5 mnt)")
     with Server(("0.0.0.0", 8090), Handler) as httpd:
         httpd.serve_forever()

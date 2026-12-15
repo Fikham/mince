@@ -27,6 +27,11 @@ Widget (visitor_id + session_id dari localStorage)
 3. `grep -n "INSERT\|def " backend.py` — buktikan jalur insert ada/tidak.
 4. Baru bicara "hilang/bug" setelah bukti 2 & 3.
 
+## KB lowongan (RSS feed + cron feed)
+- Sumber: RSS `https://carilokercirebon.com/feed/` (8 hal × 10 item) → scrape detail per artikel → `cariloci_kb.json` (tulis atomik).
+- Refresh: systemd timer `cariloci-kb-feed.timer` tiap 5 menit → `kb_feed_poll.py` (cek page 1 feed 1 request; full refresh hanya bila ada link baru / entri expired).
+- Lowongan tanpa closing tetap masuk; expired di-prune otomatis saat siklus cron feed. Detail: `docs/06-kb-rss-feed.md`.
+
 ## Directus gotcha
 - Tabel baru via DDL → `docker restart` container directus (schema cache).
 - Token login: POST /auth/login → token di `data.access_token` (bukan data.token), hidup 15 menit.

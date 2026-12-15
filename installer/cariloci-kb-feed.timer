@@ -1,0 +1,10 @@
+[Unit]
+Description=CariLoci KB feed poll tiap 5 menit
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=cariloci-kb-feed.service
+
+[Install]
+WantedBy=timers.target
